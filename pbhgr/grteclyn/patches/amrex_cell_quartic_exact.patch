@@ -1,0 +1,48 @@
+2ceecb3 ParmParse: constexpr bound in `queryAsDouble` range 
+--- /root/grchombo/amrex/Src/AmrCore/AMReX_Interp_C.H.orig_truncated	2026-10-10 15:05:40.204177810 +0000
++++ /root/grchombo/amrex/Src/AmrCore/AMReX_Interp_C.H	2026-10-10 15:05:40.233177991 +0000
+@@ -341,9 +341,11 @@
+ void cell_quartic_interp_x (int i, int j, int k, int n, Array4<Real> const& fine,
+                             Array4<Real const> const& crse) noexcept
+ {
+-    constexpr Array1D<Real,-2,2> c = {Real(0.01708984), Real(-0.12304688),
+-                                      Real(0.92285156), Real(0.20507812),
+-                                      Real(-0.02197266)};
++    // exact quartic (5-point Lagrange at +-1/4) weights: 35/2048, -126/1024, 945/1024, 210/1024, -45/2048 (sum 1);
++    // the 8-digit decimals of the original (sum 0.99999998) bias every fill by -2e-8 per direction (pbhgr, 10 Oct 2026)
++    constexpr Array1D<Real,-2,2> c = {Real(35.0/2048.0), Real(-126.0/1024.0),
++                                      Real(945.0/1024.0), Real(210.0/1024.0),
++                                      Real(-45.0/2048.0)};
+     int ii = amrex::coarsen(i,2);
+     int s = 2*(i-ii*2) - 1;  // if i == ii*2, s = -1; if i == ii*2+1, s = 1;
+     fine(i,j,k,n) = c(-2*s)*crse(ii-2,j,k,n)
+@@ -357,9 +359,11 @@
+ void cell_quartic_interp_y (int i, int j, int k, int n, Array4<Real> const& fine,
+                             Array4<Real const> const& crse) noexcept
+ {
+-    constexpr Array1D<Real,-2,2> c = {Real(0.01708984), Real(-0.12304688),
+-                                      Real(0.92285156), Real(0.20507812),
+-                                      Real(-0.02197266)};
++    // exact quartic (5-point Lagrange at +-1/4) weights: 35/2048, -126/1024, 945/1024, 210/1024, -45/2048 (sum 1);
++    // the 8-digit decimals of the original (sum 0.99999998) bias every fill by -2e-8 per direction (pbhgr, 10 Oct 2026)
++    constexpr Array1D<Real,-2,2> c = {Real(35.0/2048.0), Real(-126.0/1024.0),
++                                      Real(945.0/1024.0), Real(210.0/1024.0),
++                                      Real(-45.0/2048.0)};
+     int jj = amrex::coarsen(j,2);
+     int s = 2*(j-jj*2) - 1;  // if j == jj*2, s = -1; if j == jj*2+1, s = 1;
+     fine(i,j,k,n) = c(-2*s)*crse(i,jj-2,k,n)
+@@ -373,9 +377,11 @@
+ void cell_quartic_interp_z (int i, int j, int k, int n, Array4<Real> const& fine,
+                             Array4<Real const> const& crse) noexcept
+ {
+-    constexpr Array1D<Real,-2,2> c = {Real(0.01708984), Real(-0.12304688),
+-                                      Real(0.92285156), Real(0.20507812),
+-                                      Real(-0.02197266)};
++    // exact quartic (5-point Lagrange at +-1/4) weights: 35/2048, -126/1024, 945/1024, 210/1024, -45/2048 (sum 1);
++    // the 8-digit decimals of the original (sum 0.99999998) bias every fill by -2e-8 per direction (pbhgr, 10 Oct 2026)
++    constexpr Array1D<Real,-2,2> c = {Real(35.0/2048.0), Real(-126.0/1024.0),
++                                      Real(945.0/1024.0), Real(210.0/1024.0),
++                                      Real(-45.0/2048.0)};
+     int kk = amrex::coarsen(k,2);
+     int s = 2*(k-kk*2) - 1;  // if k == kk*2, s = -1; if k == kk*2+1, s = 1;
+     fine(i,j,k,n) = c(-2*s)*crse(i,j,kk-2,n)
