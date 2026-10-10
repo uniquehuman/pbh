@@ -40,6 +40,9 @@ struct InitParams
     int ah_num_particles{2000};
     int ah_max_iter{2000};
     int lattice_buffer{4};    // level-l cells beyond a level's grids that still get that level's particle lattice
+    int lattice_levels{0};    // build the particle lattice for this many levels (0 = those present at init); with
+                              // amr.max_level smaller, the fine levels are added later by a regrid (restart with
+                              // amr.regrid_on_restart = 1, amr.regrid_int = 1 for one step per level, then a large regrid_int)
     amrex::Real max_disp_cells{0.8}; // cap on the particle displacement per push (cells)
     int theta_rays{1};        // spherical-expansion diagnostic along the 6 coordinate rays every coarse step
     int theta_ray_n{256};     // points per ray
@@ -75,6 +78,7 @@ struct InitParams
         pp.query("ah_num_particles", ah_num_particles);
         pp.query("ah_max_iter", ah_max_iter);
         pp.query("lattice_buffer", lattice_buffer);
+        pp.query("lattice_levels", lattice_levels);
         pp.query("max_disp_cells", max_disp_cells);
         pp.query("theta_rays", theta_rays);
         pp.query("theta_ray_n", theta_ray_n);
@@ -187,7 +191,7 @@ void theta_ray_diagnostic(PBHVlasovAmr *amr, const amrex::Geometry &geom, amrex:
     query.setCoords(0, x.data()).setCoords(1, y.data()).setCoords(2, z.data());
     for (int c = 0; c < NC; ++c)
         query.addComp(comps[c], data.data() + static_cast<size_t>(c) * npts);
-    amr->theta_interpolator.interp(query, false); // collective
+    amr->theta_interpolator.interp(query, amr->refresh_interpolators); // collective
     amr->ah_ray_radius = -1.0;
     if (io)
     {
@@ -325,7 +329,7 @@ void sphere_diagnostic(PBHVlasovAmr *amr, const amrex::Geometry &geom, amrex::Re
             query.addComp(vcomp[f], data.data() + static_cast<size_t>(NV + 3 * f + d) * npts, VariableType::state,
                           BCParity::undefined, dd);
         }
-    amr->sphere_interpolator.interp(query, false); // collective
+    amr->sphere_interpolator.interp(query, amr->refresh_interpolators); // collective
     double r_in = -1.0;
     if (io)
     {
@@ -665,6 +669,7 @@ void PBHVlasovLevel::specific_post_init()
     {
         const amrex::Geometry &geom0 = amr->getLevel(0).Geom();
         amr->particles.set_lattice_buffer(ip.lattice_buffer);
+        amr->particles.set_lattice_levels(ip.lattice_levels);
         amr->particles.set_max_disp_cells(ip.max_disp_cells);
         {
             int vd = 0;
@@ -1132,6 +1137,7 @@ void PBHVlasovLevel::specific_post_timestep()
             sphere_diagnostic(amr, Geom(), time, step, ip, first_step);
         tau_diagnostic(amr, Geom(), time, first_step, step, ip.theta_profile_interval);
     }
+    amr->refresh_interpolators = false; // the query particles were rebuilt above if a regrid had added levels
 
     // apparent-horizon search (capped flow finder from the GRTeclyn AHFinder branch), seeded by the ray estimate
     if (ip.ah_interval > 0 && time >= ip.ah_start && step % ip.ah_interval == 0)
@@ -1202,6 +1208,8 @@ void PBHVlasovLevel::specific_post_regrid(int /*a_lbase*/, int /*a_new_finest*/)
         return;
     amr->particles.Redistribute();
     amr->deposit_all_levels(state_index);
+    amr->setup_interpolators();
+    amr->refresh_interpolators = true;
 }
 
 void PBHVlasovLevel::tag_cells(amrex::TagBoxArray &a_tag_box_array, const amrex::Real /*a_regrid_threshold*/)

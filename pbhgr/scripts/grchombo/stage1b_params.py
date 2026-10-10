@@ -19,6 +19,10 @@ ap.add_argument("--lapse_coeff", type=float, default=2.0)
 ap.add_argument("--max_level", type=int, default=6, help="finest AMR level; each level is a 64^3 box of half the width "
                 "(level l covers +-L/2^(l+1)); use 7 for mu <= 0.1 so the horizon has > 5 cells per radius")
 ap.add_argument("--check_int", type=int, default=20, help="checkpoint interval in coarse steps")
+ap.add_argument("--start_max_level", type=int, default=-1, help="late level addition: run the super-horizon phase with this "
+                "max_level (the particle lattice is built for max_level + 1 levels), add the finer levels by a regrid at "
+                "--add_levels_at (writes params.txt for the early phase and params_prod.txt for the rest); -1 = single stage")
+ap.add_argument("--add_levels_at", type=float, default=0.4, help="time (in t_C(0)) at which the fine levels are added")
 ap.add_argument("--out", required=True)
 a = ap.parse_args()
 
@@ -87,9 +91,27 @@ lapse_line_extraction.enabled = true
 lapse_line_extraction.end = {L - dx0/2:.6f} {L/2:.6f} {L/2:.6f}
 """
 os.makedirs(a.out, exist_ok=True)
-open(os.path.join(a.out, "params.txt"), "w").write(template)
+if a.start_max_level < 0:
+    open(os.path.join(a.out, "params.txt"), "w").write(template)
+else:
+    # two-stage run: no refinement boundary while chi is huge (coarse-fine interface instability, devlog 10 Oct)
+    assert 0 <= a.start_max_level < a.max_level
+    t_add = a.add_levels_at * tC0 - t_i
+    common = template.replace("pbh_vlasov.lattice_buffer = 4\n",
+                              f"pbh_vlasov.lattice_buffer = 4\npbh_vlasov.lattice_levels = {a.max_level + 1}\n")
+    early = common.replace(f"amr.max_level = {a.max_level}\n", f"amr.max_level = {a.start_max_level}\n")
+    early = early.replace(f"evolution.stop_time = {a.stop * tC0 - t_i:.4f}\n", f"evolution.stop_time = {t_add:.4f}\n")
+    early = early.replace("# geodesic slicing", f"# STAGE A: {a.start_max_level + 1} levels to {a.add_levels_at} t_C(0) "
+                          f"(t = {t_add:.1f}), then levels {a.start_max_level + 1}-{a.max_level} added by regrid "
+                          f"(queue_ll.sh)\n# geodesic slicing")
+    prod = common.replace("amr.regrid_int = -1\n", "amr.regrid_int = 1000000\n")
+    prod = prod.replace("# geodesic slicing", "# STAGE B/C: restart with the fine levels (amr.restart, amr.regrid_on_restart "
+                        "given on the command line by queue_ll.sh)\n# geodesic slicing")
+    open(os.path.join(a.out, "params.txt"), "w").write(early)
+    open(os.path.join(a.out, "params_prod.txt"), "w").write(prod)
 setup = dict(mu=a.mu, e=a.e, p=a.p, t0=t_i, f0=t_i / tC0, tC0=tC0, tH=t_H, ti=t_i, a0=a_ref, rm=np.sqrt(6.0) / k,
              L=L, N=64, dx=dx0, MH=M_H, gauge_on_time=a.gauge_on * tC0 - t_i, stop=a.stop * tC0 - t_i,
-             note="early start: run time 0 = t_i; x' = a_ref x")
+             note="early start: run time 0 = t_i; x' = a_ref x",
+             start_max_level=a.start_max_level, add_levels_time=(a.add_levels_at * tC0 - t_i if a.start_max_level >= 0 else None))
 json.dump(setup, open(os.path.join(a.out, "setup.json"), "w"), indent=1)
 print(json.dumps({k: (round(v, 6) if isinstance(v, float) else v) for k, v in setup.items()}))

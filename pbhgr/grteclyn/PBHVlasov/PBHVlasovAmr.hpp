@@ -54,15 +54,22 @@ class PBHVlasovAmr : public GRAmr
 
     explicit PBHVlasovAmr(amrex::LevelBld *a_level_bld) : GRAmr(a_level_bld) {}
 
-    void init(amrex::Real a_start_time, amrex::Real a_stop_time) override
+    // the interpolators are tied to the level structure: after a regrid that adds levels (late level addition,
+    // pbh_vlasov.lattice_levels) they are set up again and their query particles rebuilt on the next use
+    bool refresh_interpolators{false};
+    void setup_interpolators()
     {
-        GRAmr::init(a_start_time, a_stop_time);
         rho_interpolator.setup(this);
         chi_interpolator.setup(this);
         K_interpolator.setup(this);
         lapse_interpolator.setup(this);
         theta_interpolator.setup(this);
         sphere_interpolator.setup(this);
+    }
+    void init(amrex::Real a_start_time, amrex::Real a_stop_time) override
+    {
+        GRAmr::init(a_start_time, a_stop_time);
+        setup_interpolators();
     }
 };
 

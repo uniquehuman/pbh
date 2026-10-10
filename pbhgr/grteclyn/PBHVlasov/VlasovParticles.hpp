@@ -60,6 +60,8 @@ class VlasovParticles : public amrex::ParticleContainer<VlasovIdx::NAOS, 0, 0, 0
     //! lattice buffer: level-l particles extend this many level-l cells beyond the level-l grids, so that both
     //! sides of a coarse–fine interface carry particles of the same mass
     void set_lattice_buffer(int n) { m_lattice_buffer = n; }
+    //! build the lattice for a hierarchy of this many levels even if fewer exist now (0 = the existing hierarchy)
+    void set_lattice_levels(int n) { m_lattice_levels = n; }
 
     //! uniform lattice created on level 0 over the whole domain with n_per_dir * 2^l particles per direction in
     //! every level-0 cell covered by level l (so that each level has n_per_dir^3 particles per own cell),
@@ -138,6 +140,7 @@ class VlasovParticles : public amrex::ParticleContainer<VlasovIdx::NAOS, 0, 0, 0
 
   private:
     int m_lattice_buffer{4};
+    int m_lattice_levels{0};
     bool m_verbose_deposit{false};
     bool m_dep_ghosts{true}, m_dep_fine_to_coarse{false}, m_dep_virtuals{true};
     push_diag_t m_push_diag;
