@@ -1180,11 +1180,13 @@ void PBHVlasovLevel::specific_post_restart()
         amr->particles.setup(amr);
         amr->particles.set_max_disp_cells(ip.max_disp_cells);
         amr->particles.read_checkpoint(amr->theRestartFile());
+        // amr.regrid_on_restart regrids before post_restart, when the particles do not exist yet and
+        // specific_post_regrid does nothing: move the particles to any level added by that regrid now
+        amr->particles.Redistribute();
         amr->particles_ready = true;
         amrex::Print() << "PBHVlasov: restarted " << amr->particles.TotalNumberOfParticles() << " particles\n";
-    }
-    if (Level() == amr->finestLevel())
-    {
+        // global settings: done on level 0 (post_restart runs for the levels read from the checkpoint only, so a
+        // level added by amr.regrid_on_restart would never see a "finest level" branch here)
         amr->deposit_all_levels(state_index);
         amr->K_far = amr->getLevel(0).get_new_data(state_index).min(c_K);
         amr->K_far_time = get_state_data(state_index).curTime();
