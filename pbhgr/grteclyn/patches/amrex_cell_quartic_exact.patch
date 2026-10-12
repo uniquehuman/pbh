@@ -1,48 +1,74 @@
-2ceecb3 ParmParse: constexpr bound in `queryAsDouble` range 
---- /root/grchombo/amrex/Src/AmrCore/AMReX_Interp_C.H.orig_truncated	2026-10-10 15:05:40.204177810 +0000
-+++ /root/grchombo/amrex/Src/AmrCore/AMReX_Interp_C.H	2026-10-10 15:05:40.233177991 +0000
-@@ -341,9 +341,11 @@
+3
+From 1907d086733c37643a41001581df42bcc40d7f85 Mon Sep 17 00:00:00 2001
+From: Sergey Ivliev <<email>>
+Date: Mon, 12 Oct 2026 09:21:36 +0000
+Subject: [PATCH] AmrCore: exact weights in cell_quartic_interp (the 8-digit
+ literals sum to 0.99999998)
+
+The five weights of the quartic (5-point Lagrange) cell interpolation at the fine-cell offsets +-1/4 were written as
+8-digit decimals: 0.01708984, -0.12304688, 0.92285156, 0.20507812, -0.02197266. Their sum is 0.99999998 instead of 1,
+so cell_quartic_interp is not exact for constants: a constant field interpolated with the tensor-product stencil comes
+out multiplied by (0.99999998)^3 = 1 - 6e-8 in 3D (1 - 4e-8 in 2D). Every FillPatch/FillCoarsePatch ghost value and
+every newly created level is therefore biased by -6e-8 relative to the valid data. In codes that evolve second
+derivatives of nearly uniform fields with large prefactors (e.g. numerical relativity with the conformal factor
+chi ~ 1e6 at a super-horizon start) the bias at coarse-fine boundaries is amplified into an O(1) instability of the
+extrinsic curvature at the finest-level box faces.
+
+The exact weights are the Lagrange coefficients at x = +-1/4 on the nodes -2..2:
+35/2048, -63/512, 945/1024, 105/512, -45/2048 (sum exactly 1, all dyadic, so the sum is exact in floating point).
+---
+ Src/AmrCore/AMReX_Interp_C.H | 24 +++++++++++++++---------
+ 1 file changed, 15 insertions(+), 9 deletions(-)
+
+diff --git a/Src/AmrCore/AMReX_Interp_C.H b/Src/AmrCore/AMReX_Interp_C.H
+index 6436ce6..eb94c2b 100644
+--- a/Src/AmrCore/AMReX_Interp_C.H
++++ b/Src/AmrCore/AMReX_Interp_C.H
+@@ -341,9 +341,11 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
  void cell_quartic_interp_x (int i, int j, int k, int n, Array4<Real> const& fine,
                              Array4<Real const> const& crse) noexcept
  {
 -    constexpr Array1D<Real,-2,2> c = {Real(0.01708984), Real(-0.12304688),
 -                                      Real(0.92285156), Real(0.20507812),
 -                                      Real(-0.02197266)};
-+    // exact quartic (5-point Lagrange at +-1/4) weights: 35/2048, -126/1024, 945/1024, 210/1024, -45/2048 (sum 1);
-+    // the 8-digit decimals of the original (sum 0.99999998) bias every fill by -2e-8 per direction (pbhgr, 10 Oct 2026)
-+    constexpr Array1D<Real,-2,2> c = {Real(35.0/2048.0), Real(-126.0/1024.0),
-+                                      Real(945.0/1024.0), Real(210.0/1024.0),
++    // exact quartic (5-point Lagrange at +-1/4) weights: 35/2048, -63/512, 945/1024, 105/512, -45/2048 (sum 1);
++    // the 8-digit decimals of the original (sum 0.99999998) bias every fill by -2e-8 per direction (found in GRTeclyn PBH runs, Oct 2026)
++    constexpr Array1D<Real,-2,2> c = {Real(35.0/2048.0), Real(-63.0/512.0),
++                                      Real(945.0/1024.0), Real(105.0/512.0),
 +                                      Real(-45.0/2048.0)};
      int ii = amrex::coarsen(i,2);
      int s = 2*(i-ii*2) - 1;  // if i == ii*2, s = -1; if i == ii*2+1, s = 1;
      fine(i,j,k,n) = c(-2*s)*crse(ii-2,j,k,n)
-@@ -357,9 +359,11 @@
+@@ -357,9 +359,11 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
  void cell_quartic_interp_y (int i, int j, int k, int n, Array4<Real> const& fine,
                              Array4<Real const> const& crse) noexcept
  {
 -    constexpr Array1D<Real,-2,2> c = {Real(0.01708984), Real(-0.12304688),
 -                                      Real(0.92285156), Real(0.20507812),
 -                                      Real(-0.02197266)};
-+    // exact quartic (5-point Lagrange at +-1/4) weights: 35/2048, -126/1024, 945/1024, 210/1024, -45/2048 (sum 1);
-+    // the 8-digit decimals of the original (sum 0.99999998) bias every fill by -2e-8 per direction (pbhgr, 10 Oct 2026)
-+    constexpr Array1D<Real,-2,2> c = {Real(35.0/2048.0), Real(-126.0/1024.0),
-+                                      Real(945.0/1024.0), Real(210.0/1024.0),
++    // exact quartic (5-point Lagrange at +-1/4) weights: 35/2048, -63/512, 945/1024, 105/512, -45/2048 (sum 1);
++    // the 8-digit decimals of the original (sum 0.99999998) bias every fill by -2e-8 per direction (found in GRTeclyn PBH runs, Oct 2026)
++    constexpr Array1D<Real,-2,2> c = {Real(35.0/2048.0), Real(-63.0/512.0),
++                                      Real(945.0/1024.0), Real(105.0/512.0),
 +                                      Real(-45.0/2048.0)};
      int jj = amrex::coarsen(j,2);
      int s = 2*(j-jj*2) - 1;  // if j == jj*2, s = -1; if j == jj*2+1, s = 1;
      fine(i,j,k,n) = c(-2*s)*crse(i,jj-2,k,n)
-@@ -373,9 +377,11 @@
+@@ -373,9 +377,11 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
  void cell_quartic_interp_z (int i, int j, int k, int n, Array4<Real> const& fine,
                              Array4<Real const> const& crse) noexcept
  {
 -    constexpr Array1D<Real,-2,2> c = {Real(0.01708984), Real(-0.12304688),
 -                                      Real(0.92285156), Real(0.20507812),
 -                                      Real(-0.02197266)};
-+    // exact quartic (5-point Lagrange at +-1/4) weights: 35/2048, -126/1024, 945/1024, 210/1024, -45/2048 (sum 1);
-+    // the 8-digit decimals of the original (sum 0.99999998) bias every fill by -2e-8 per direction (pbhgr, 10 Oct 2026)
-+    constexpr Array1D<Real,-2,2> c = {Real(35.0/2048.0), Real(-126.0/1024.0),
-+                                      Real(945.0/1024.0), Real(210.0/1024.0),
++    // exact quartic (5-point Lagrange at +-1/4) weights: 35/2048, -63/512, 945/1024, 105/512, -45/2048 (sum 1);
++    // the 8-digit decimals of the original (sum 0.99999998) bias every fill by -2e-8 per direction (found in GRTeclyn PBH runs, Oct 2026)
++    constexpr Array1D<Real,-2,2> c = {Real(35.0/2048.0), Real(-63.0/512.0),
++                                      Real(945.0/1024.0), Real(105.0/512.0),
 +                                      Real(-45.0/2048.0)};
      int kk = amrex::coarsen(k,2);
      int s = 2*(k-kk*2) - 1;  // if k == kk*2, s = -1; if k == kk*2+1, s = 1;
      fine(i,j,k,n) = c(-2*s)*crse(i,j,kk-2,n)
+-- 
+2.43.0
+
