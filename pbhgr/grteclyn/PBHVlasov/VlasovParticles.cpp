@@ -783,6 +783,33 @@ void VlasovParticles::tau_profile(const amrex::Real *center, amrex::Real dr, int
     amrex::ParallelDescriptor::ReduceRealSum(mgamma.data(), nbins);
 }
 
+VlasovParticles::excise_t VlasovParticles::excise(const amrex::Real *center, amrex::Real r)
+{
+    excise_t s;
+    const amrex::Real r2 = r * r;
+    for (int l = 0; l <= this->finestLevel(); ++l)
+        for (PC::ParIterType pti(*this, l); pti.isValid(); ++pti)
+        {
+            auto &aos = pti.GetArrayOfStructs();
+            for (auto &p : aos)
+            {
+                if (!p.id().is_valid())
+                    continue;
+                const amrex::Real X = p.pos(0) - center[0], Y = p.pos(1) - center[1], Z = p.pos(2) - center[2];
+                if (X * X + Y * Y + Z * Z >= r2)
+                    continue;
+                ++s.n;
+                s.mass += p.rdata(m);
+                p.id().make_invalid(); // removed by Redistribute()
+            }
+        }
+    amrex::ParallelDescriptor::ReduceLongSum(s.n);
+    amrex::ParallelDescriptor::ReduceRealSum(s.mass);
+    if (s.n > 0)
+        this->Redistribute();
+    return s;
+}
+
 amrex::Real VlasovParticles::total_mass(int lev)
 {
     amrex::Real sum = 0.0;

@@ -51,6 +51,12 @@ class PBHVlasovAmr : public GRAmr
     ParticleInterpolator<14> theta_interpolator; // chi, h~_ij, K, A~_ij along the rays
     ParticleInterpolator<35> sphere_interpolator; // the same plus d_k chi, d_k h~_ij on the coordinate spheres
     double ah_ray_radius{-1.0};                  // horizon radius from the ray diagnostic (-1 = none)
+    double ah_sphere_r_in{-1.0};                 // largest all-trapped coordinate sphere (sphere diagnostic; -1 = none)
+    // excision of the black-hole interior (pbh_vlasov.excision_frac): radius (0 = none, never shrinks) and the
+    // particles removed inside it so far
+    double excision_radius{0.0};
+    long excised_n{0};
+    double excised_mass{0.0};
 
     explicit PBHVlasovAmr(amrex::LevelBld *a_level_bld) : GRAmr(a_level_bld) {}
 

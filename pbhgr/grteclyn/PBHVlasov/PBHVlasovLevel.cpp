@@ -65,6 +65,12 @@ struct InitParams
     int dt_mode{0};           // 0: fixed dt = dt_multiplier dx; 1: expansion-aware step with adaptive subcycling
     amrex::Real dt_frac{0.03}; // dt_mode 1: coarse step <= dt_frac (t + tau0)
     amrex::Real dt_scale_max{1.0e30}; // dt_mode 1: cap on 1/sqrt(chi_max) (1 = freeze the step once chi_far <= 1)
+    // excision of the black-hole interior once the sphere diagnostic finds an all-trapped sphere r_in: the particles
+    // inside r_exc = excision_frac r_in are removed every coarse step and (excision_fields) the CCZ4 rhs is set to
+    // zero there on the levels whose cell is <= r_exc / excision_min_cells; r_exc never shrinks (0 = off)
+    amrex::Real excision_frac{0.0};
+    int excision_fields{1};
+    amrex::Real excision_min_cells{2.0};
     void read()
     {
         GRParmParse pp("pbh_vlasov");
@@ -100,6 +106,9 @@ struct InitParams
         pp.query("dt_mode", dt_mode);
         pp.query("dt_frac", dt_frac);
         pp.query("dt_scale_max", dt_scale_max);
+        pp.query("excision_frac", excision_frac);
+        pp.query("excision_fields", excision_fields);
+        pp.query("excision_min_cells", excision_min_cells);
     }
 };
 
@@ -458,8 +467,10 @@ void sphere_diagnostic(PBHVlasovAmr *amr, const amrex::Geometry &geom, amrex::Re
         }
         if (r_in > 0.0)
             amr->ah_ray_radius = r_in;
+        amr->ah_sphere_r_in = r_in;
     }
     amrex::ParallelDescriptor::Bcast(&amr->ah_ray_radius, 1, amrex::ParallelDescriptor::IOProcessorNumber());
+    amrex::ParallelDescriptor::Bcast(&amr->ah_sphere_r_in, 1, amrex::ParallelDescriptor::IOProcessorNumber());
 }
 
 // proper time of the matter at the ray horizon (shell |r - r_AH| < max(dx_f, 0.05 r_AH)), inside it and in the core
@@ -1036,6 +1047,25 @@ void PBHVlasovLevel::specific_eval_rhs(amrex::MultiFab &a_soln, amrex::MultiFab 
         for (int c = c_rho_p; c < NUM_VARS; ++c)
             rhs_arrays[box_no](ix, iy, iz, c) = 0.0;
     });
+    // excision: freeze the fields inside the excision sphere on the levels that resolve it
+    {
+        const amrex::Real r_exc = get_vlasov_amr_ptr()->excision_radius;
+        if (ip_rhs.excision_fields && r_exc > 0.0 && r_exc >= ip_rhs.excision_min_cells * Geom().CellSize(0))
+        {
+            const auto plo = Geom().ProbLoArray(), phi = Geom().ProbHiArray();
+            const auto dxa = Geom().CellSizeArray();
+            const amrex::Real cx = 0.5 * (plo[0] + phi[0]), cy = 0.5 * (plo[1] + phi[1]), cz = 0.5 * (plo[2] + phi[2]);
+            const amrex::Real r2 = r_exc * r_exc;
+            amrex::ParallelFor(a_rhs, [=] AMREX_GPU_DEVICE(int box_no, int ix, int iy, int iz) {
+                const amrex::Real x = plo[0] + (ix + 0.5) * dxa[0] - cx;
+                const amrex::Real y = plo[1] + (iy + 0.5) * dxa[1] - cy;
+                const amrex::Real z = plo[2] + (iz + 0.5) * dxa[2] - cz;
+                if (x * x + y * y + z * z < r2)
+                    for (int c = 0; c < NUM_CCZ4_VARS; ++c)
+                        rhs_arrays[box_no](ix, iy, iz, c) = 0.0;
+            });
+        }
+    }
     amrex::Gpu::streamSynchronize();
 }
 
@@ -1138,6 +1168,33 @@ void PBHVlasovLevel::specific_post_timestep()
         tau_diagnostic(amr, Geom(), time, first_step, step, ip.theta_profile_interval);
     }
     amr->refresh_interpolators = false; // the query particles were rebuilt above if a regrid had added levels
+
+    // excision of the black-hole interior (pbh_vlasov.excision_frac > 0): r_exc = excision_frac r_in follows the
+    // all-trapped sphere and never shrinks; the particles inside are removed every coarse step (the field rhs is
+    // frozen there in specific_eval_rhs); pbh_excision.dat logs the radius and the removed rest mass
+    if (ip.excision_frac > 0.0)
+    {
+        if (amr->ah_sphere_r_in > 0.0)
+            amr->excision_radius = std::max(amr->excision_radius, double(ip.excision_frac * amr->ah_sphere_r_in));
+        if (amr->excision_radius > 0.0)
+        {
+            const auto plo = Geom().ProbLoArray(), phi = Geom().ProbHiArray();
+            const amrex::Real c0[3] = {0.5 * (plo[0] + phi[0]), 0.5 * (plo[1] + phi[1]), 0.5 * (plo[2] + phi[2])};
+            const auto ex = amr->particles.excise(c0, amr->excision_radius);
+            amr->excised_n += ex.n;
+            amr->excised_mass += ex.mass;
+            if (amrex::ParallelDescriptor::IOProcessor())
+            {
+                const bool fresh = !std::filesystem::exists("pbh_excision.dat");
+                std::ofstream out("pbh_excision.dat", std::ios::app);
+                if (fresh)
+                    out << "# time r_exc r_in n_removed mass_removed n_removed_total mass_removed_total\n";
+                out.precision(10);
+                out << time << " " << amr->excision_radius << " " << amr->ah_sphere_r_in << " " << ex.n << " " << ex.mass
+                    << " " << amr->excised_n << " " << amr->excised_mass << "\n";
+            }
+        }
+    }
 
     // apparent-horizon search (capped flow finder from the GRTeclyn AHFinder branch), seeded by the ray estimate
     if (ip.ah_interval > 0 && time >= ip.ah_start && step % ip.ah_interval == 0)

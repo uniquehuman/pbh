@@ -108,6 +108,14 @@ class VlasovParticles : public amrex::ParticleContainer<VlasovIdx::NAOS, 0, 0, 0
 
     //! total rest mass over all levels (diagnostics)
     amrex::Real total_mass(int lev);
+    //! excision of the black-hole interior: the particles inside |x - c| < r on every level are invalidated and
+    //! removed (Redistribute); returns their number and rest mass (MPI-reduced)
+    struct excise_t
+    {
+        long n{0};
+        double mass{0.0};
+    };
+    excise_t excise(const amrex::Real *center, amrex::Real r);
     //! proper-time statistics of the particles in the spherical shell r_lo <= |x - c| < r_hi (all levels, MPI-reduced):
     //! count, rest mass, mass-weighted mean tau and Gamma, min/max tau
     struct tau_stats_t
