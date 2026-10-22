@@ -160,16 +160,23 @@ inline void unit_velocity(std::uint64_t key, int sub, int n_per_dir, std::uint64
 // visited through the level-0 tiles owned by this rank (refined to level l), so creation is distributed;
 // the particles are added at level 0 and redistributed to their levels.
 template <class F>
-void make_lattice(VlasovParticles &pc, const amrex::Geometry &geom0, int n_per_dir, int buffer_fine, F &&fill)
+void make_lattice(VlasovParticles &pc, const amrex::Geometry &geom0, int n_per_dir, int buffer_fine, int lattice_levels,
+                  F &&fill)
 {
     using ParticleType = VlasovParticles::ParticleType;
-    const int finest = pc.finestLevel();
+    const int finest_amr = pc.finestLevel();
+    // the lattice may be built for a deeper hierarchy than the one present now (pbh_vlasov.lattice_levels): levels
+    // above finest_amr are the fixed-grid boxes the tagger will create later (level l covers +-L/2^(l+1) around the
+    // centre with the same number of cells as level 0); their particles sit on the finest existing level until the
+    // levels are added by a regrid, so that no refinement boundary exists during the super-horizon phase
+    const int finest = std::max(finest_amr, lattice_levels - 1);
     const auto plo = geom0.ProbLoArray();
     const auto dx0 = geom0.CellSizeArray();
-    // cumulative refinement ratio from level 0 to level l
+    const int n0 = geom0.Domain().length(0);
+    // cumulative refinement ratio from level 0 to level l (ratio 2 for the virtual levels)
     std::vector<int> ratio(finest + 1, 1);
     for (int l = 1; l <= finest; ++l)
-        ratio[l] = ratio[l - 1] * pc.GetParGDB()->refRatio(l - 1)[0];
+        ratio[l] = ratio[l - 1] * (l <= finest_amr ? pc.GetParGDB()->refRatio(l - 1)[0] : 2);
     // grown grids per level (level 0: the whole domain), and the region of each level = grown grids minus the
     // grown grids of the next level (coarsened to this level)
     std::vector<amrex::BoxArray> grown(finest + 1);
@@ -179,7 +186,13 @@ void make_lattice(VlasovParticles &pc, const amrex::Geometry &geom0, int n_per_d
             grown[l] = amrex::BoxArray(geom0.Domain());
         else
         {
-            grown[l] = pc.ParticleBoxArray(l);
+            if (l <= finest_amr)
+                grown[l] = pc.ParticleBoxArray(l);
+            else
+            {
+                const int c = n0 * ratio[l] / 2, h = n0 / 2;
+                grown[l] = amrex::BoxArray(amrex::Box(amrex::IntVect(c - h), amrex::IntVect(c + h - 1)));
+            }
             grown[l].grow(buffer_fine);
             grown[l] = amrex::intersect(grown[l], amrex::refine(geom0.Domain(), ratio[l]));
             grown[l].removeOverlap(); // grown boxes overlap each other: make the list disjoint
@@ -193,7 +206,7 @@ void make_lattice(VlasovParticles &pc, const amrex::Geometry &geom0, int n_per_d
         else
         {
             amrex::BoxList next_bl = grown[l + 1].boxList();
-            next_bl.coarsen(pc.GetParGDB()->refRatio(l)[0]);
+            next_bl.coarsen(l < finest_amr ? pc.GetParGDB()->refRatio(l)[0] : 2);
             amrex::BoxArray next(next_bl); // plain array (coarsened lists cannot call removeOverlap)
             next.removeOverlap();
             for (int b = 0; b < grown[l].size(); ++b)
@@ -249,7 +262,7 @@ void make_lattice(VlasovParticles &pc, const amrex::Geometry &geom0, int n_per_d
 
 void VlasovParticles::init_uniform(const amrex::Geometry &geom, amrex::Real rho, int n_per_dir)
 {
-    make_lattice(*this, geom, n_per_dir, m_lattice_buffer,
+    make_lattice(*this, geom, n_per_dir, m_lattice_buffer, m_lattice_levels,
                  [=](ParticleType &p, amrex::Real dV_sub, std::uint64_t /*key*/, int /*sub*/) {
         p.rdata(m) = rho * dV_sub;
         p.rdata(Gamma) = 1.0;
@@ -259,7 +272,7 @@ void VlasovParticles::init_uniform(const amrex::Geometry &geom, amrex::Real rho,
 
 void VlasovParticles::init_lattice(const amrex::Geometry &geom, int n_per_dir)
 {
-    make_lattice(*this, geom, n_per_dir, m_lattice_buffer,
+    make_lattice(*this, geom, n_per_dir, m_lattice_buffer, m_lattice_levels,
                  [=](ParticleType &p, amrex::Real dV_sub, std::uint64_t /*key*/, int /*sub*/) {
         p.rdata(m) = dV_sub;
         p.rdata(Gamma) = 1.0;
@@ -284,7 +297,7 @@ void VlasovParticles::init_from_table(const amrex::Geometry &geom, const std::ve
         const amrex::Real t = s - i;
         return (1 - t) * tab[i] + t * tab[i + 1];
     };
-    make_lattice(*this, geom, n_per_dir, m_lattice_buffer,
+    make_lattice(*this, geom, n_per_dir, m_lattice_buffer, m_lattice_levels,
                  [&](ParticleType &p, amrex::Real dV_sub, std::uint64_t key, int sub) {
         const amrex::Real X = p.pos(0) - cx, Y = p.pos(1) - cy, Z = p.pos(2) - cz;
         const amrex::Real r = std::sqrt(X * X + Y * Y + Z * Z);
@@ -768,6 +781,33 @@ void VlasovParticles::tau_profile(const amrex::Real *center, amrex::Real dr, int
     amrex::ParallelDescriptor::ReduceRealSum(mass.data(), nbins);
     amrex::ParallelDescriptor::ReduceRealSum(mtau.data(), nbins);
     amrex::ParallelDescriptor::ReduceRealSum(mgamma.data(), nbins);
+}
+
+VlasovParticles::excise_t VlasovParticles::excise(const amrex::Real *center, amrex::Real r)
+{
+    excise_t s;
+    const amrex::Real r2 = r * r;
+    for (int l = 0; l <= this->finestLevel(); ++l)
+        for (PC::ParIterType pti(*this, l); pti.isValid(); ++pti)
+        {
+            auto &aos = pti.GetArrayOfStructs();
+            for (auto &p : aos)
+            {
+                if (!p.id().is_valid())
+                    continue;
+                const amrex::Real X = p.pos(0) - center[0], Y = p.pos(1) - center[1], Z = p.pos(2) - center[2];
+                if (X * X + Y * Y + Z * Z >= r2)
+                    continue;
+                ++s.n;
+                s.mass += p.rdata(m);
+                p.id().make_invalid(); // removed by Redistribute()
+            }
+        }
+    amrex::ParallelDescriptor::ReduceLongSum(s.n);
+    amrex::ParallelDescriptor::ReduceRealSum(s.mass);
+    if (s.n > 0)
+        this->Redistribute();
+    return s;
 }
 
 amrex::Real VlasovParticles::total_mass(int lev)

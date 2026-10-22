@@ -51,18 +51,31 @@ class PBHVlasovAmr : public GRAmr
     ParticleInterpolator<14> theta_interpolator; // chi, h~_ij, K, A~_ij along the rays
     ParticleInterpolator<35> sphere_interpolator; // the same plus d_k chi, d_k h~_ij on the coordinate spheres
     double ah_ray_radius{-1.0};                  // horizon radius from the ray diagnostic (-1 = none)
+    double ah_sphere_r_in{-1.0};                 // largest all-trapped coordinate sphere (sphere diagnostic; -1 = none)
+    // excision of the black-hole interior (pbh_vlasov.excision_frac): radius (0 = none, never shrinks) and the
+    // particles removed inside it so far
+    double excision_radius{0.0};
+    long excised_n{0};
+    double excised_mass{0.0};
 
     explicit PBHVlasovAmr(amrex::LevelBld *a_level_bld) : GRAmr(a_level_bld) {}
 
-    void init(amrex::Real a_start_time, amrex::Real a_stop_time) override
+    // the interpolators are tied to the level structure: after a regrid that adds levels (late level addition,
+    // pbh_vlasov.lattice_levels) they are set up again and their query particles rebuilt on the next use
+    bool refresh_interpolators{false};
+    void setup_interpolators()
     {
-        GRAmr::init(a_start_time, a_stop_time);
         rho_interpolator.setup(this);
         chi_interpolator.setup(this);
         K_interpolator.setup(this);
         lapse_interpolator.setup(this);
         theta_interpolator.setup(this);
         sphere_interpolator.setup(this);
+    }
+    void init(amrex::Real a_start_time, amrex::Real a_stop_time) override
+    {
+        GRAmr::init(a_start_time, a_stop_time);
+        setup_interpolators();
     }
 };
 

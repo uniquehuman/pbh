@@ -40,6 +40,9 @@ struct InitParams
     int ah_num_particles{2000};
     int ah_max_iter{2000};
     int lattice_buffer{4};    // level-l cells beyond a level's grids that still get that level's particle lattice
+    int lattice_levels{0};    // build the particle lattice for this many levels (0 = those present at init); with
+                              // amr.max_level smaller, the fine levels are added later by a regrid (restart with
+                              // amr.regrid_on_restart = 1, amr.regrid_int = 1 for one step per level, then a large regrid_int)
     amrex::Real max_disp_cells{0.8}; // cap on the particle displacement per push (cells)
     int theta_rays{1};        // spherical-expansion diagnostic along the 6 coordinate rays every coarse step
     int theta_ray_n{256};     // points per ray
@@ -62,6 +65,12 @@ struct InitParams
     int dt_mode{0};           // 0: fixed dt = dt_multiplier dx; 1: expansion-aware step with adaptive subcycling
     amrex::Real dt_frac{0.03}; // dt_mode 1: coarse step <= dt_frac (t + tau0)
     amrex::Real dt_scale_max{1.0e30}; // dt_mode 1: cap on 1/sqrt(chi_max) (1 = freeze the step once chi_far <= 1)
+    // excision of the black-hole interior once the sphere diagnostic finds an all-trapped sphere r_in: the particles
+    // inside r_exc = excision_frac r_in are removed every coarse step and (excision_fields) the CCZ4 rhs is set to
+    // zero there on the levels whose cell is <= r_exc / excision_min_cells; r_exc never shrinks (0 = off)
+    amrex::Real excision_frac{0.0};
+    int excision_fields{1};
+    amrex::Real excision_min_cells{2.0};
     void read()
     {
         GRParmParse pp("pbh_vlasov");
@@ -75,6 +84,7 @@ struct InitParams
         pp.query("ah_num_particles", ah_num_particles);
         pp.query("ah_max_iter", ah_max_iter);
         pp.query("lattice_buffer", lattice_buffer);
+        pp.query("lattice_levels", lattice_levels);
         pp.query("max_disp_cells", max_disp_cells);
         pp.query("theta_rays", theta_rays);
         pp.query("theta_ray_n", theta_ray_n);
@@ -96,6 +106,9 @@ struct InitParams
         pp.query("dt_mode", dt_mode);
         pp.query("dt_frac", dt_frac);
         pp.query("dt_scale_max", dt_scale_max);
+        pp.query("excision_frac", excision_frac);
+        pp.query("excision_fields", excision_fields);
+        pp.query("excision_min_cells", excision_min_cells);
     }
 };
 
@@ -187,7 +200,7 @@ void theta_ray_diagnostic(PBHVlasovAmr *amr, const amrex::Geometry &geom, amrex:
     query.setCoords(0, x.data()).setCoords(1, y.data()).setCoords(2, z.data());
     for (int c = 0; c < NC; ++c)
         query.addComp(comps[c], data.data() + static_cast<size_t>(c) * npts);
-    amr->theta_interpolator.interp(query, false); // collective
+    amr->theta_interpolator.interp(query, amr->refresh_interpolators); // collective
     amr->ah_ray_radius = -1.0;
     if (io)
     {
@@ -325,7 +338,7 @@ void sphere_diagnostic(PBHVlasovAmr *amr, const amrex::Geometry &geom, amrex::Re
             query.addComp(vcomp[f], data.data() + static_cast<size_t>(NV + 3 * f + d) * npts, VariableType::state,
                           BCParity::undefined, dd);
         }
-    amr->sphere_interpolator.interp(query, false); // collective
+    amr->sphere_interpolator.interp(query, amr->refresh_interpolators); // collective
     double r_in = -1.0;
     if (io)
     {
@@ -454,8 +467,10 @@ void sphere_diagnostic(PBHVlasovAmr *amr, const amrex::Geometry &geom, amrex::Re
         }
         if (r_in > 0.0)
             amr->ah_ray_radius = r_in;
+        amr->ah_sphere_r_in = r_in;
     }
     amrex::ParallelDescriptor::Bcast(&amr->ah_ray_radius, 1, amrex::ParallelDescriptor::IOProcessorNumber());
+    amrex::ParallelDescriptor::Bcast(&amr->ah_sphere_r_in, 1, amrex::ParallelDescriptor::IOProcessorNumber());
 }
 
 // proper time of the matter at the ray horizon (shell |r - r_AH| < max(dx_f, 0.05 r_AH)), inside it and in the core
@@ -665,6 +680,7 @@ void PBHVlasovLevel::specific_post_init()
     {
         const amrex::Geometry &geom0 = amr->getLevel(0).Geom();
         amr->particles.set_lattice_buffer(ip.lattice_buffer);
+        amr->particles.set_lattice_levels(ip.lattice_levels);
         amr->particles.set_max_disp_cells(ip.max_disp_cells);
         {
             int vd = 0;
@@ -1031,6 +1047,25 @@ void PBHVlasovLevel::specific_eval_rhs(amrex::MultiFab &a_soln, amrex::MultiFab 
         for (int c = c_rho_p; c < NUM_VARS; ++c)
             rhs_arrays[box_no](ix, iy, iz, c) = 0.0;
     });
+    // excision: freeze the fields inside the excision sphere on the levels that resolve it
+    {
+        const amrex::Real r_exc = get_vlasov_amr_ptr()->excision_radius;
+        if (ip_rhs.excision_fields && r_exc > 0.0 && r_exc >= ip_rhs.excision_min_cells * Geom().CellSize(0))
+        {
+            const auto plo = Geom().ProbLoArray(), phi = Geom().ProbHiArray();
+            const auto dxa = Geom().CellSizeArray();
+            const amrex::Real cx = 0.5 * (plo[0] + phi[0]), cy = 0.5 * (plo[1] + phi[1]), cz = 0.5 * (plo[2] + phi[2]);
+            const amrex::Real r2 = r_exc * r_exc;
+            amrex::ParallelFor(a_rhs, [=] AMREX_GPU_DEVICE(int box_no, int ix, int iy, int iz) {
+                const amrex::Real x = plo[0] + (ix + 0.5) * dxa[0] - cx;
+                const amrex::Real y = plo[1] + (iy + 0.5) * dxa[1] - cy;
+                const amrex::Real z = plo[2] + (iz + 0.5) * dxa[2] - cz;
+                if (x * x + y * y + z * z < r2)
+                    for (int c = 0; c < NUM_CCZ4_VARS; ++c)
+                        rhs_arrays[box_no](ix, iy, iz, c) = 0.0;
+            });
+        }
+    }
     amrex::Gpu::streamSynchronize();
 }
 
@@ -1132,6 +1167,34 @@ void PBHVlasovLevel::specific_post_timestep()
             sphere_diagnostic(amr, Geom(), time, step, ip, first_step);
         tau_diagnostic(amr, Geom(), time, first_step, step, ip.theta_profile_interval);
     }
+    amr->refresh_interpolators = false; // the query particles were rebuilt above if a regrid had added levels
+
+    // excision of the black-hole interior (pbh_vlasov.excision_frac > 0): r_exc = excision_frac r_in follows the
+    // all-trapped sphere and never shrinks; the particles inside are removed every coarse step (the field rhs is
+    // frozen there in specific_eval_rhs); pbh_excision.dat logs the radius and the removed rest mass
+    if (ip.excision_frac > 0.0)
+    {
+        if (amr->ah_sphere_r_in > 0.0)
+            amr->excision_radius = std::max(amr->excision_radius, double(ip.excision_frac * amr->ah_sphere_r_in));
+        if (amr->excision_radius > 0.0)
+        {
+            const auto plo = Geom().ProbLoArray(), phi = Geom().ProbHiArray();
+            const amrex::Real c0[3] = {0.5 * (plo[0] + phi[0]), 0.5 * (plo[1] + phi[1]), 0.5 * (plo[2] + phi[2])};
+            const auto ex = amr->particles.excise(c0, amr->excision_radius);
+            amr->excised_n += ex.n;
+            amr->excised_mass += ex.mass;
+            if (amrex::ParallelDescriptor::IOProcessor())
+            {
+                const bool fresh = !std::filesystem::exists("pbh_excision.dat");
+                std::ofstream out("pbh_excision.dat", std::ios::app);
+                if (fresh)
+                    out << "# time r_exc r_in n_removed mass_removed n_removed_total mass_removed_total\n";
+                out.precision(10);
+                out << time << " " << amr->excision_radius << " " << amr->ah_sphere_r_in << " " << ex.n << " " << ex.mass
+                    << " " << amr->excised_n << " " << amr->excised_mass << "\n";
+            }
+        }
+    }
 
     // apparent-horizon search (capped flow finder from the GRTeclyn AHFinder branch), seeded by the ray estimate
     if (ip.ah_interval > 0 && time >= ip.ah_start && step % ip.ah_interval == 0)
@@ -1174,11 +1237,13 @@ void PBHVlasovLevel::specific_post_restart()
         amr->particles.setup(amr);
         amr->particles.set_max_disp_cells(ip.max_disp_cells);
         amr->particles.read_checkpoint(amr->theRestartFile());
+        // amr.regrid_on_restart regrids before post_restart, when the particles do not exist yet and
+        // specific_post_regrid does nothing: move the particles to any level added by that regrid now
+        amr->particles.Redistribute();
         amr->particles_ready = true;
         amrex::Print() << "PBHVlasov: restarted " << amr->particles.TotalNumberOfParticles() << " particles\n";
-    }
-    if (Level() == amr->finestLevel())
-    {
+        // global settings: done on level 0 (post_restart runs for the levels read from the checkpoint only, so a
+        // level added by amr.regrid_on_restart would never see a "finest level" branch here)
         amr->deposit_all_levels(state_index);
         amr->K_far = amr->getLevel(0).get_new_data(state_index).min(c_K);
         amr->K_far_time = get_state_data(state_index).curTime();
@@ -1202,6 +1267,8 @@ void PBHVlasovLevel::specific_post_regrid(int /*a_lbase*/, int /*a_new_finest*/)
         return;
     amr->particles.Redistribute();
     amr->deposit_all_levels(state_index);
+    amr->setup_interpolators();
+    amr->refresh_interpolators = true;
 }
 
 void PBHVlasovLevel::tag_cells(amrex::TagBoxArray &a_tag_box_array, const amrex::Real /*a_regrid_threshold*/)
