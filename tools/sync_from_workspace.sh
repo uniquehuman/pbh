@@ -27,6 +27,7 @@ PBHGR_PATHS=(
   scripts/grchombo/                                     # their build script, initial data, analysis
   scripts/v1_ladder.py scripts/v1_static_test.py scripts/pm3d_peak.py scripts/ellipsoidal_collapse.py
   docs/stage2_vlasov_design.md docs/stage1b_design.md docs/grchombo_ax102.md
+  grteclyn/patches/ docs/amrex/                         # the AMReX cell_quartic_interp fix (patch + upstream report)
 )
 SPHDIAG_PATHS=(
   src/sphdiag/ tests/dev/ physics_contract.md derivation.md derivation/
