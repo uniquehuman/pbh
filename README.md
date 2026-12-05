@@ -8,6 +8,23 @@ full 3D general relativity.
 
 🌐 Results, figures, documents and data: **https://pbh.ivliev.org** (English and Russian).
 
+## For AI agents and automated tools
+
+- Map of the site for language models: https://pbh.ivliev.org/llms.txt (key pages in one file:
+  https://pbh.ivliev.org/llms-full.txt).
+- Markdown versions of the key pages are listed in llms.txt, e.g. https://pbh.ivliev.org/src/pages/en/results.md;
+  documents link to their Markdown sources under https://pbh.ivliev.org/src/docs/.
+- Preprint (Paper I, version 1.0, CC BY 4.0): https://doi.org/10.5281/zenodo.24601855
+- Run outputs, analysis scripts, tables, the computation log and the state of the codes used for the preprint
+  (version 1.0, CC0; code MIT-0 and BSD-3-Clause): https://doi.org/10.5281/zenodo.24601853. That archive, not
+  this repository, is the fixed version behind the preprint.
+- Data sets with file lists and archives: https://pbh.ivliev.org/en/data/
+- How to cite: [`CITATION.cff`](CITATION.cff); licence of every path: [`LICENSING.md`](LICENSING.md).
+
+Where to start in the code: `pbhgr/pbhgr/cosmo_ev.py` (spherical solver), `pbhgr/scripts/v1_ladder.py`
+(1D runs), `pbhgr/grteclyn/PBHVlasov/` (3D module), `sphdiag/` (diagnostics). Units and build steps: Quick start
+below.
+
 ## Libraries
 
 | Path | What it is |

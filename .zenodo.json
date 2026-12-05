@@ -1,0 +1,40 @@
+{
+  "upload_type": "software",
+  "title": "PBH: codes for primordial black hole formation in an early matter era",
+  "description": "<p>Einstein–Vlasov codes for primordial black hole formation before reheating: a spherical solver in the areal–CMC gauge (pbhgr), exact LTB and peak profiles, a Newtonian 3D particle-mesh code, the 3D GR particle module PBHVlasov for GRTeclyn, the GRChombo example PBHCosmo, and sphdiag, diagnostics of spherical 3+1 slices.</p><p>Licences: MIT-0; PBHVlasov and PBHCosmo (derived from GRTeclyn and GRChombo) are BSD-3-Clause; documents CC0 1.0 (see LICENSING.md). The state of the codes used for the preprint doi:10.5281/zenodo.24601855 is archived with the run outputs: doi:10.5281/zenodo.24601853. Results, documents and data: https://pbh.ivliev.org</p>",
+  "creators": [
+    {
+      "name": "Ivliev, Sergey",
+      "affiliation": "Independent researcher",
+      "orcid": "0000-0003-1751-7623"
+    }
+  ],
+  "license": "mit-0",
+  "access_right": "open",
+  "keywords": [
+    "primordial black holes",
+    "numerical relativity",
+    "Einstein–Vlasov",
+    "early matter era"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "10.5281/zenodo.24601855",
+      "relation": "isSupplementTo",
+      "resource_type": "publication-preprint",
+      "scheme": "doi"
+    },
+    {
+      "identifier": "10.5281/zenodo.24601853",
+      "relation": "isSourceOf",
+      "resource_type": "dataset",
+      "scheme": "doi"
+    },
+    {
+      "identifier": "https://pbh.ivliev.org",
+      "relation": "isDocumentedBy",
+      "resource_type": "other",
+      "scheme": "url"
+    }
+  ]
+}

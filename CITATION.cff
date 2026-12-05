@@ -5,6 +5,7 @@ abstract: "Einstein–Vlasov codes for primordial black hole formation before re
 authors:
   - family-names: Ivliev
     given-names: Sergey
+    orcid: "https://orcid.org/0000-0003-1751-7623"
 license: MIT-0
 url: "https://pbh.ivliev.org"
 repository-code: "https://github.com/uniquehuman/pbh"
@@ -15,3 +16,27 @@ keywords:
   - numerical relativity
   - Einstein–Vlasov
   - early matter era
+references:
+  - type: article
+    status: preprint
+    title: "Primordial black hole formation from collisionless matter in an early matter-dominated era: general-relativistic thresholds against ellipticity and the reheating deadline"
+    authors:
+      - family-names: Ivliev
+        given-names: Sergey
+        orcid: "https://orcid.org/0000-0003-1751-7623"
+    year: 2026
+    version: "1.0"
+    doi: 10.5281/zenodo.24601855
+    publisher:
+      name: Zenodo
+  - type: data
+    title: "Run outputs, analysis scripts and computation log for \"Primordial black hole formation from collisionless matter in an early matter-dominated era: general-relativistic thresholds against ellipticity and the reheating deadline\""
+    authors:
+      - family-names: Ivliev
+        given-names: Sergey
+        orcid: "https://orcid.org/0000-0003-1751-7623"
+    year: 2026
+    version: "1.0"
+    doi: 10.5281/zenodo.24601853
+    publisher:
+      name: Zenodo
