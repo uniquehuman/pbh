@@ -18,6 +18,8 @@ full 3D general relativity.
 - Run outputs, analysis scripts, tables, the computation log and the state of the codes used for the preprint
   (version 1.0, CC0; code MIT-0 and BSD-3-Clause): https://doi.org/10.5281/zenodo.24601853. That archive, not
   this repository, is the fixed version behind the preprint.
+- Releases of this repository on Zenodo: https://doi.org/10.5281/zenodo.24856408 (all versions, resolves to the
+  latest); release v0.3.0: https://doi.org/10.5281/zenodo.24856409
 - Data sets with file lists and archives: https://pbh.ivliev.org/en/data/
 - How to cite: [`CITATION.cff`](CITATION.cff); licence of every path: [`LICENSING.md`](LICENSING.md).
 

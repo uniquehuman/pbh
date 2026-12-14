@@ -9,6 +9,14 @@ authors:
 license: MIT-0
 url: "https://pbh.ivliev.org"
 repository-code: "https://github.com/uniquehuman/pbh"
+doi: 10.5281/zenodo.24856408
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.24856408
+    description: "Zenodo archive of this code, all versions (resolves to the latest)"
+  - type: doi
+    value: 10.5281/zenodo.24856409
+    description: "Zenodo archive of release v0.3.0"
 version: 0.3.0
 date-released: 2026-10-22
 keywords:
